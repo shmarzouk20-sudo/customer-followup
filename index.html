@@ -56,7 +56,7 @@ h4{margin:12px 0 4px}
 <section id="v1" style="display:none">
   <div class="card">
     <label>تاريخ زيارة العملاء</label>
-    <div class="row seg"><button id="o0" class="on" onclick="setOff(0)">النهارده</button><button id="o1" onclick="setOff(1)">امبارح</button></div>
+    <input type="date" id="d1" onchange="setDate(this.value)">
     <div id="stat" style="margin-top:10px;font-size:15px"></div>
     <label>العملاء (كل عميل في سطر: الاسم ثم الرقم)</label>
     <textarea id="bulk" placeholder="محمد أحمد 01012345678&#10;سارة علي 01122334455"></textarea>
@@ -87,7 +87,7 @@ h4{margin:12px 0 4px}
   <div id="t_counts" style="display:none">
     <div class="card">
       <label>تاريخ زيارة العملاء</label>
-      <div class="row seg"><button id="c0" class="on" onclick="setCOff(0)">النهارده</button><button id="c1" onclick="setCOff(1)">امبارح</button></div>
+      <input type="date" id="cd" onchange="setCDate(this.value)">
       <small style="display:block;margin:8px 0">اكتب عدد عملاء كل مهندس. اللي تسيبه فاضي مش هيتغير.</small>
       <div id="clist"></div>
       <button class="btn" onclick="saveCounts()">حفظ</button>
@@ -136,7 +136,7 @@ var MESSAGE = "أهلاً {customer}، معاك المهندس {engineer} من {
 
 firebase.initializeApp(FIREBASE_CONFIG);
 var db = firebase.firestore(), auth = firebase.auth(), FV = firebase.firestore.FieldValue;
-var off = 0, uid = '', myName = '', role = '', secApp = null;
+var selDate = '', uid = '', myName = '', role = '', secApp = null;
 var ROLES = {engineer:'مهندس استقبال', cashier:'مسئول خزنة', manager:'مدير'};
 
 function $(i){return document.getElementById(i)}
@@ -182,10 +182,10 @@ auth.onAuthStateChanged(function(u){
 });
 
 /* ===== مهندس الاستقبال ===== */
-function startReception(){show('v1');drawQueue();showStatus();flush()}
-function setOff(n){off=n;$('o0').className=n==0?'on':'';$('o1').className=n==1?'on':'';showStatus()}
+function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
+function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
-  var k=dayStr(off)+'_'+uid;
+  var k=selDate+'_'+uid;
   Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()]).then(function(r){
     var n=r[0].exists?r[0].data().n:null,s=r[1].exists?(r[1].data().sent||0):0;
     $('stat').textContent=(n===null?'الخزنة لسه ماسجلتش عدد لليوم ده':'الخزنة سجّلت لك '+n+' عميل')+' · اتبعت '+s;
@@ -213,8 +213,8 @@ function addBulk(){
   var ok=[],bad=[];
   lines.forEach(function(l){var r=parseLine(l);if(r)ok.push(r);else bad.push(l)});
   if(!ok.length){$('err').textContent='مفيش سطر صحيح (لازم اسم ورقم)';return}
-  var d=dayStr(off),cut=dayStr(2),q=lget('queue',[]).filter(function(x){return x.date>=cut});
-  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
+  var d=selDate,q=lget('queue',[]).filter(function(x){return (x.at||0)>=Date.now()-3*86400000});
+  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),at:Date.now(),date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
   lset('queue',q);
   $('bulk').value=bad.join('\n');
   if(bad.length)$('err').textContent='السطور دي ماتضافتش (راجعها): '+bad.length;
@@ -295,11 +295,11 @@ function addLog(batch,o){
 }
 
 /* --- العدد (الخزنة والمدير) --- */
-var cOff=0,cEngs=[],cCur={};
-function setCOff(n){cOff=n;$('c0').className=n==0?'on':'';$('c1').className=n==1?'on':'';loadCounts()}
+var cDate='',cEngs=[],cCur={};
+function setCDate(v){if(!v)return;cDate=v;loadCounts()}
 function loadCounts(){
   $('cerr').textContent='';$('cok').textContent='';
-  var d=dayStr(cOff);
+  if(!cDate){cDate=dayStr(0);$('cd').value=cDate;$('cd').max=cDate}var d=cDate;
   Promise.all([
     db.collection('users').where('role','==','engineer').get(),
     db.collection('counts').where('date','==',d).get()
@@ -321,7 +321,7 @@ function loadCounts(){
 }
 function saveCounts(){
   $('cerr').textContent='';$('cok').textContent='';
-  var d=dayStr(cOff),b=db.batch(),ch=0,bad=false;
+  var d=cDate,b=db.batch(),ch=0,bad=false;
   cEngs.forEach(function(e){
     var v=$('cn_'+e.id).value.trim();if(v==='')return;
     var n=Number(v);
