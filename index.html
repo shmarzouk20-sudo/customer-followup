@@ -129,9 +129,9 @@ var FIREBASE_CONFIG = {
   messagingSenderId: "108855141213",
   appId: "1:108855141213:web:476df74b2b745730f93eb4"
 };
-var COMPANY = "اسم الشركة";
-var REVIEW_LINK = "https://maps.google.com/";
-var MESSAGE = "أهلاً {customer}، معاك المهندس {engineer} من {company}. حبيت أطمّن على حضرتك بعد الخدمة، ولو عندك أي ملاحظات قولي وأنا أساعدك فوراً. ولو الخدمة عجبتك رأيك يهمنا في التقييم ده: {link}";
+var COMPANY = "غبور";
+var REVIEW_LINK = "https://maps.app.goo.gl/s21t7xQWrdJpxgqv5?g_st=awb";
+var MESSAGE = "أهلاً {customer}، معاك المهندس {engineer} من {company}.\nكنت حابب أتابع مع حضرتك بعد الصيانة وأتأكد إن كل شيء تمام. لو في أي ملاحظات أو استفسارات برجاء التواصل معي على نفس الرقم.\n\nلو حضرتك راضي عن الخدمة هيجيلك مكالمة فيها سؤالين: «هل ترشح {company} لأصدقائك؟» و«هل أنت راضي عن الجودة والوقت؟». تقييم 9 أو 10 يعني إنك راضي عن الخدمة، وده بيساعدني جدًا في التقييم.\n\nوكمان هكون ممتن لو شاركت رأيك بتقييم 5 نجوم ⭐ على جوجل من الرابط ده:\n{link}";
 // ========================================
 
 firebase.initializeApp(FIREBASE_CONFIG);
@@ -221,7 +221,7 @@ function addBulk(){
   drawQueue();
 }
 function link(c){
-  var t=MESSAGE.replace('{customer}',function(){return c.name}).replace('{engineer}',function(){return c.engName}).replace('{company}',function(){return COMPANY}).replace('{link}',function(){return REVIEW_LINK});
+  var t=MESSAGE.replace('{customer}',function(){return c.name}).replace('{engineer}',function(){return c.engName}).split('{company}').join(COMPANY).replace('{link}',function(){return REVIEW_LINK});
   return 'https://wa.me/'+c.phone+'?text='+encodeURIComponent(t);
 }
 function drawQueue(){
