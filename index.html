@@ -327,21 +327,29 @@ function loadCounts(){
 }
 function saveCounts(){
   $('cerr').textContent='';$('cok').textContent='';
-  var d=cDate,b=db.batch(),ch=0,bad=false;
+  var d=cDate,ops=[],ch=0,bad=false;
   cEngs.forEach(function(e){
     var v=$('cn_'+e.id).value.trim();if(v==='')return;
     var n=Number(v);
     if(!/^\d+$/.test(v)||n>60){bad=true;return}
     var old=cCur[e.id]?cCur[e.id].n:-1;
     if(old===n)return;
-    b.set(db.collection('counts').doc(d+'_'+e.id),{eng:e.id,date:d,n:n,by:uid,byName:myName,at:FV.serverTimestamp()});
-    addLog(b,{action:'count',target:e.name,date:d,n:n,old:old});
+    ops.push({e:e,n:n,old:old});
     ch++;
   });
   if(bad){$('cerr').textContent='الأرقام لازم تكون من 0 لـ 60';return}
   if(!ch){$('cok').textContent='مفيش تغيير للحفظ';return}
-  b.commit().then(function(){$('cok').textContent='اتحفظ ('+ch+')';loadCounts();setTimeout(function(){$('cok').textContent=''},3000)})
-    .catch(function(e){msg('cerr',e)});
+  var i=0;
+  function next(){
+    if(i>=ops.length){$('cok').textContent='✅ تم الحفظ بنجاح ('+ch+')';loadCounts();alert('✅ تم الحفظ بنجاح');setTimeout(function(){$('cok').textContent=''},5000);return}
+    var b=db.batch(),part=ops.slice(i,i+3);
+    part.forEach(function(o){
+      b.set(db.collection('counts').doc(d+'_'+o.e.id),{eng:o.e.id,date:d,n:o.n,by:uid,byName:myName,at:FV.serverTimestamp()});
+      addLog(b,{action:'count',target:o.e.name,date:d,n:o.n,old:o.old});
+    });
+    b.commit().then(function(){i+=3;next()}).catch(function(e){msg('cerr',e);if(i>0){$('cerr').textContent+=' (اتحفظ '+i+' من '+ops.length+'، اضغط حفظ تاني)'}});
+  }
+  next();
 }
 
 /* --- المتابعة (المدير) --- */
