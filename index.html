@@ -58,6 +58,7 @@ h4{margin:12px 0 4px}
     <label>تاريخ زيارة العملاء</label>
     <input type="date" id="d1" onchange="setDate(this.value)">
     <div id="stat" style="margin-top:10px;font-size:15px"></div>
+    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fem" style="width:auto" onchange="lset('fem',this.checked)"> أنا مهندسة (الرسالة بصيغة المؤنث)</label>
     <label>العملاء (كل عميل في سطر: الاسم ثم الرقم)</label>
     <textarea id="bulk" placeholder="محمد أحمد 01012345678&#10;سارة علي 01122334455"></textarea>
     <button class="btn gray" onclick="addBulk()">إضافة للقائمة</button>
@@ -130,8 +131,9 @@ var FIREBASE_CONFIG = {
   appId: "1:108855141213:web:476df74b2b745730f93eb4"
 };
 var COMPANY = "غبور";
-var REVIEW_LINK = "https://maps.app.goo.gl/s21t7xQWrdJpxgqv5?g_st=awb";
+var REVIEW_LINK = "https://www.google.com/search?client=mobilesearchapp&authuser=0&bih=956&biw=440&channel=iss&cs=0&hl=en&sca_esv=f1a6d5ece4c2b634&v=449.2.1027427929&sxsrf=AKL5yDiWGI47mTyNJ84bFlQAowPJho_7jw%3A1797248086918&kgmid=%2Fg%2F11mry5g_vs&q=GB%20Auto%20-%20Chery%20%26%20Changan%20Abou%20Rawash%20Service%20Center&shem=dlvs1%2Cepsd1%2Cltae%2Crimspwouoe&shndl=30&source=sh%2Fx%2Floc%2Funi%2Fm1%2F5&kgs=bba2c42d7661e4b8";
 var MESSAGE = "أهلاً {customer}، معاك المهندس {engineer} من {company}.\nكنت حابب أتابع مع حضرتك بعد الصيانة وأتأكد إن كل شيء تمام. لو في أي ملاحظات أو استفسارات برجاء التواصل معي على نفس الرقم.\n\nلو حضرتك راضي عن الخدمة هيجيلك مكالمة فيها سؤالين: «هل ترشح {company} لأصدقائك؟» و«هل أنت راضي عن الجودة والوقت؟». تقييم 9 أو 10 يعني إنك راضي عن الخدمة، وده بيساعدني جدًا في التقييم.\n\nوكمان هكون ممتن لو شاركت رأيك بتقييم 5 نجوم ⭐ على جوجل من الرابط ده:\n{link}";
+var MESSAGE_F = MESSAGE.replace('معاك المهندس','معاك المهندسة').replace('حابب','حابة').replace('ممتن','ممتنة');
 // ========================================
 
 firebase.initializeApp(FIREBASE_CONFIG);
@@ -182,7 +184,7 @@ auth.onAuthStateChanged(function(u){
 });
 
 /* ===== مهندس الاستقبال ===== */
-function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
+function startReception(){$('fem').checked=!!lget('fem',false);selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
 function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
   var k=selDate+'_'+uid;
@@ -214,14 +216,14 @@ function addBulk(){
   lines.forEach(function(l){var r=parseLine(l);if(r)ok.push(r);else bad.push(l)});
   if(!ok.length){$('err').textContent='مفيش سطر صحيح (لازم اسم ورقم)';return}
   var d=selDate,q=lget('queue',[]).filter(function(x){return (x.at||0)>=Date.now()-3*86400000});
-  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),at:Date.now(),date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
+  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),at:Date.now(),fem:!!lget('fem',false),date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
   lset('queue',q);
   $('bulk').value=bad.join('\n');
   if(bad.length)$('err').textContent='السطور دي ماتضافتش (راجعها): '+bad.length;
   drawQueue();
 }
 function link(c){
-  var t=MESSAGE.replace('{customer}',function(){return c.name}).replace('{engineer}',function(){return c.engName}).split('{company}').join(COMPANY).replace('{link}',function(){return REVIEW_LINK});
+  var t=(c.fem?MESSAGE_F:MESSAGE).replace('{customer}',function(){return c.name}).replace('{engineer}',function(){return c.engName}).split('{company}').join(COMPANY).replace('{link}',function(){return REVIEW_LINK});
   return 'https://wa.me/'+c.phone+'?text='+encodeURIComponent(t);
 }
 function drawQueue(){
