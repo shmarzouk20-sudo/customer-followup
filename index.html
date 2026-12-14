@@ -111,7 +111,8 @@ h4{margin:12px 0 4px}
   </div>
 
   <div id="t_log" style="display:none">
-    <div class="card"><b>آخر الأحداث</b><div id="loglist"></div><div id="gerr" class="msg"></div></div>
+    <div class="card"><b>آخر الأحداث</b><div id="loglist"></div><div id="gerr" class="msg"></div>
+      <button class="btn gray" onclick="resetAll()" style="margin-top:10px">تصفير كل الأرقام</button></div>
   </div>
 </section>
 
@@ -239,9 +240,9 @@ function drawQueue(){
       var r=document.createElement('div');r.className='li';
       var t=document.createElement('div');t.className='t';t.textContent=c.name;
       var s=document.createElement('small');s.dir='ltr';s.style.textAlign='right';s.textContent=c.phone;t.appendChild(s);
-      var a=document.createElement('a');a.className='send'+(c.sent?' done':'');a.target='_blank';a.rel='noopener';a.href=link(c);
-      a.textContent=c.sent?'✓ اتبعت':'ابعت';
-      a.onclick=function(){markSent(c)};
+      var a=document.createElement('a');var dup=!c.sent&&lget('sentlog',{})[c.phone]===dayStr(0);a.className='send'+((c.sent||dup)?' done':'');a.target='_blank';a.rel='noopener';if(!dup)a.href=link(c);
+      a.textContent=c.sent?'✓ اتبعت':(dup?'اتبعت لنفس الرقم النهاردة':'ابعت');
+      a.onclick=function(){if(dup)return false;markSent(c)};
       r.appendChild(t);r.appendChild(a);
       if(!c.sent){var x=document.createElement('button');x.className='x';x.textContent='✕';x.onclick=function(){removeC(c)};r.appendChild(x)}
       box.appendChild(r);
@@ -251,6 +252,7 @@ function drawQueue(){
 function markSent(c){
   if(c.sent)return;
   c.sent=true;c.counted=false;
+  var sl=lget('sentlog',{}),td=dayStr(0),nsl={};Object.keys(sl).forEach(function(k){if(sl[k]===td)nsl[k]=td});nsl[c.phone]=td;lset('sentlog',nsl);
   var q=lget('queue',[]);q.forEach(function(x){if(x.id===c.id){x.sent=true;x.counted=false}});lset('queue',q);
   flush();
   setTimeout(drawQueue,300);
@@ -443,6 +445,15 @@ function resetPw(u){
 }
 
 /* --- السجل (المدير) --- */
+function resetAll(){
+  if(!confirm('تصفير كل الأعداد والرسايل المتسجلة؟ مفيش رجوع'))return;
+  if(!confirm('متأكد؟ هيتمسح كل العدد والمتابعة'))return;
+  Promise.all([db.collection('stats').get(),db.collection('counts').get()]).then(function(r){
+    var docs=r[0].docs.concat(r[1].docs),jobs=[];
+    for(var i=0;i<docs.length;i+=400){var b=db.batch();docs.slice(i,i+400).forEach(function(d){b.delete(d.ref)});jobs.push(b.commit())}
+    return Promise.all(jobs).then(function(){return docs.length})
+  }).then(function(n){$('gerr').textContent='';alert('تم التصفير ('+n+')');tab('dash')}).catch(function(e){msg('gerr',e)});
+}
 function loadLog(){
   $('gerr').textContent='';
   db.collection('log').orderBy('at','desc').limit(100).get().then(function(s){
