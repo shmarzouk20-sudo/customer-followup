@@ -58,7 +58,6 @@ h4{margin:12px 0 4px}
     <label>تاريخ زيارة العملاء</label>
     <input type="date" id="d1" onchange="setDate(this.value)">
     <div id="stat" style="margin-top:10px;font-size:15px"></div>
-    <label style="display:flex;gap:8px;align-items:center"><input type="checkbox" id="fem" style="width:auto" onchange="lset('fem',this.checked)"> أنا مهندسة (الرسالة بصيغة المؤنث)</label>
     <label>العملاء (كل عميل في سطر: الاسم ثم الرقم)</label>
     <textarea id="bulk" placeholder="محمد أحمد 01012345678&#10;سارة علي 01122334455"></textarea>
     <button class="btn gray" onclick="addBulk()">إضافة للقائمة</button>
@@ -104,6 +103,7 @@ h4{margin:12px 0 4px}
       <label>الباسورد (6 حروف على الأقل)</label><input id="uPass" type="text" dir="ltr" autocomplete="off">
       <label>الدور</label>
       <select id="uRole"><option value="engineer">مهندس استقبال</option><option value="cashier">مسئول خزنة</option><option value="manager">مدير</option></select>
+      <label>النوع (للمهندسين)</label><select id="uFem"><option value="0">ذكر</option><option value="1">أنثى</option></select>
       <button class="btn gray" onclick="addUser()">إضافة</button>
       <div id="uerr" class="msg"></div><div id="uok" class="ok"></div>
     </div>
@@ -138,10 +138,12 @@ var MESSAGE_F = MESSAGE.replace('معاك المهندس','معاك المهند
 
 firebase.initializeApp(FIREBASE_CONFIG);
 var db = firebase.firestore(), auth = firebase.auth(), FV = firebase.firestore.FieldValue;
-var selDate = '', uid = '', myName = '', role = '', secApp = null;
+var selDate = '', uid = '', myName = '', role = '', secApp = null, myFem = false;
 var ROLES = {engineer:'مهندس استقبال', cashier:'مسئول خزنة', manager:'مدير'};
 
 function $(i){return document.getElementById(i)}
+function dn(n){return String(n||'').replace(/~f$/,'')}
+function isF(n){return /~f$/.test(String(n||''))}
 function esc(t){return String(t).replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;')}
 function dayStr(o){return new Date(Date.now()-o*86400000).toLocaleDateString('en-CA',{timeZone:'Africa/Cairo'})}
 function tstr(ts,full){
@@ -176,7 +178,7 @@ auth.onAuthStateChanged(function(u){
     }
     var v=d.data();
     if(v.active!==true){deny('الحساب ده موقوف');return}
-    role=v.role;myName=v.name;$('who').textContent='- '+myName;
+    role=v.role;myFem=isF(v.name);myName=dn(v.name);$('who').textContent='- '+myName;
     if(role==='engineer')startReception();
     else if(role==='cashier'||role==='manager')startShell();
     else deny('الحساب ده مش مفعّل');
@@ -184,7 +186,7 @@ auth.onAuthStateChanged(function(u){
 });
 
 /* ===== مهندس الاستقبال ===== */
-function startReception(){$('fem').checked=!!lget('fem',false);selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
+function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
 function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
   var k=selDate+'_'+uid;
@@ -216,7 +218,7 @@ function addBulk(){
   lines.forEach(function(l){var r=parseLine(l);if(r)ok.push(r);else bad.push(l)});
   if(!ok.length){$('err').textContent='مفيش سطر صحيح (لازم اسم ورقم)';return}
   var d=selDate,q=lget('queue',[]).filter(function(x){return (x.at||0)>=Date.now()-3*86400000});
-  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),at:Date.now(),fem:!!lget('fem',false),date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
+  ok.forEach(function(r){q.push({id:Date.now()+Math.random(),at:Date.now(),fem:myFem,date:d,eng:uid,engName:myName,name:r.name,phone:r.phone,sent:false})});
   lset('queue',q);
   $('bulk').value=bad.join('\n');
   if(bad.length)$('err').textContent='السطور دي ماتضافتش (راجعها): '+bad.length;
@@ -306,7 +308,7 @@ function loadCounts(){
     db.collection('users').where('role','==','engineer').get(),
     db.collection('counts').where('date','==',d).get()
   ]).then(function(r){
-    cEngs=r[0].docs.map(function(x){return {id:x.id,name:x.data().name,active:x.data().active===true}})
+    cEngs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .filter(function(e){return e.active}).sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
     cCur={};r[1].forEach(function(x){cCur[x.data().eng]=x.data()});
     var box=$('clist');box.innerHTML='';
@@ -349,7 +351,7 @@ function loadDash(){
     db.collection('counts').where('date','>=',from).get(),
     db.collection('stats').where('date','>=',from).get()
   ]).then(function(r){
-    var engs=r[0].docs.map(function(x){return {id:x.id,name:x.data().name,active:x.data().active===true}})
+    var engs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
     var st={};engs.forEach(function(e){st[e.id]={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0,last:null}});
     function add(d,u,k,n){var s=st[u];if(!s||!n)return;
@@ -383,17 +385,18 @@ function loadDash(){
 function loadUsers(){
   $('uerr').textContent='';
   db.collection('users').get().then(function(s){
-    var arr=s.docs.map(function(x){var v=x.data();v.id=x.id;return v});
+    var arr=s.docs.map(function(x){var v=x.data();v.id=x.id;v.fem=isF(v.name);v.name=dn(v.name);return v});
     var order={manager:0,cashier:1,engineer:2};
     arr.sort(function(a,b){return (order[a.role]-order[b.role])||a.name.localeCompare(b.name,'ar')});
     var box=$('ulist');box.innerHTML='';
     arr.forEach(function(u){
       var r=document.createElement('div');r.className='li'+(u.active?'':' off');
       var t=document.createElement('div');t.className='t';t.textContent=u.name;
-      var sm=document.createElement('small');sm.textContent=(ROLES[u.role]||u.role)+(u.active?'':' - موقوف')+(u.email?' - '+u.email:'');sm.dir='auto';t.appendChild(sm);
+      var sm=document.createElement('small');sm.textContent=(ROLES[u.role]||u.role)+(u.fem?' (مؤنث)':'')+(u.active?'':' - موقوف')+(u.email?' - '+u.email:'');sm.dir='auto';t.appendChild(sm);
       r.appendChild(t);
       if(u.email){var p=document.createElement('button');p.className='sm';p.textContent='باسورد';p.title='إرسال رابط تغيير الباسورد';
         p.onclick=function(){resetPw(u)};r.appendChild(p)}
+      if(u.role==='engineer'){var fb=document.createElement('button');fb.className='sm';fb.textContent=u.fem?'اجعله مذكر':'اجعلها مؤنث';fb.onclick=function(){db.collection('users').doc(u.id).update({name:u.fem?u.name:u.name+'~f'}).then(loadUsers).catch(function(e){msg('uerr',e)})};r.appendChild(fb)}
       if(u.id!==uid){var b=document.createElement('button');b.className='sm';b.textContent=u.active?'إيقاف':'تفعيل';
         b.onclick=function(){toggleUser(u)};r.appendChild(b)}
       box.appendChild(r);
@@ -410,7 +413,7 @@ function addUser(){
     var nu=c.user.uid;
     return a2.signOut().then(function(){
       var b=db.batch();
-      b.set(db.collection('users').doc(nu),{name:n,email:m,role:r,active:true,createdBy:uid,createdAt:FV.serverTimestamp()});
+      b.set(db.collection('users').doc(nu),{name:n+(r==='engineer'&&$('uFem').value==='1'?'~f':''),email:m,role:r,active:true,createdBy:uid,createdAt:FV.serverTimestamp()});
       addLog(b,{action:'user_add',target:n+' ('+(ROLES[r]||r)+')'});
       return b.commit().catch(function(e){throw {message:(e.message||e)+' — الحساب اتعمل في Authentication بس UID بتاعه: '+nu}});
     });
