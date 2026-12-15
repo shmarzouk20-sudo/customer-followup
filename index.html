@@ -58,6 +58,7 @@ h4{margin:12px 0 4px}
     <label>تاريخ زيارة العملاء</label>
     <input type="date" id="d1" onchange="setDate(this.value)">
     <div id="stat" style="margin-top:10px;font-size:15px"></div>
+    <div id="miss" style="margin-top:8px"></div>
     <label>العملاء (كل عميل في سطر: الاسم ثم الرقم)</label>
     <textarea id="bulk" placeholder="محمد أحمد 01012345678&#10;سارة علي 01122334455"></textarea>
     <button class="btn gray" onclick="addBulk()">إضافة للقائمة</button>
@@ -70,7 +71,7 @@ h4{margin:12px 0 4px}
   </div>
 </section>
 
-<!-- الخزنة + المدير -->
+<!-- المدير -->
 <section id="vm" style="display:none">
   <div class="card"><div class="row seg" id="tabs">
     <button id="b_dash" onclick="tab('dash')">المتابعة</button>
@@ -102,7 +103,7 @@ h4{margin:12px 0 4px}
       <label>الإيميل</label><input id="uMail" type="email" dir="ltr">
       <label>الباسورد (6 حروف على الأقل)</label><input id="uPass" type="text" dir="ltr" autocomplete="off">
       <label>الدور</label>
-      <select id="uRole"><option value="engineer">مهندس استقبال</option><option value="cashier">مسئول خزنة</option><option value="manager">مدير</option></select>
+      <select id="uRole"><option value="engineer">مهندس استقبال</option><option value="manager">مدير</option></select>
       <label>النوع (للمهندسين)</label><select id="uFem"><option value="0">ذكر</option><option value="1">أنثى</option></select>
       <button class="btn gray" onclick="addUser()">إضافة</button>
       <div id="uerr" class="msg"></div><div id="uok" class="ok"></div>
@@ -140,7 +141,7 @@ var MESSAGE_F = MESSAGE.replace('معاك المهندس','معاك المهند
 firebase.initializeApp(FIREBASE_CONFIG);
 var db = firebase.firestore(), auth = firebase.auth(), FV = firebase.firestore.FieldValue;
 var selDate = '', uid = '', myName = '', role = '', secApp = null, myFem = false;
-var ROLES = {engineer:'مهندس استقبال', cashier:'مسئول خزنة', manager:'مدير'};
+var ROLES = {engineer:'مهندس استقبال', manager:'مدير'};
 
 function $(i){return document.getElementById(i)}
 function dn(n){return String(n||'').replace(/~f$/,'')}
@@ -181,20 +182,30 @@ auth.onAuthStateChanged(function(u){
     if(v.active!==true){deny('الحساب ده موقوف');return}
     role=v.role;myFem=isF(v.name);myName=dn(v.name);$('who').textContent='- '+myName;
     if(role==='engineer')startReception();
-    else if(role==='cashier'||role==='manager')startShell();
+    else if(role==='manager')startShell();
     else deny('الحساب ده مش مفعّل');
   }).catch(function(){deny('مشكلة في الاتصال أو الحساب مش مفعّل')});
 });
 
 /* ===== مهندس الاستقبال ===== */
-function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();flush()}
+function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=selDate;show('v1');drawQueue();showStatus();loadMissing();flush()}
 function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
   var k=selDate+'_'+uid;
   Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()]).then(function(r){
     var n=r[0].exists?r[0].data().n:null,s=r[1].exists?(r[1].data().sent||0):0;
-    $('stat').textContent=(n===null?'الخزنة لسه ماسجلتش عدد لليوم ده':'الخزنة سجّلت لك '+n+' عميل')+' · اتبعت '+s;
+    $('stat').textContent=(n===null?'لسه ماتسجلش عدد عملائك لليوم ده':'عدد عملائك: '+n+' عميل')+' · اتبعت '+s;
   }).catch(function(){$('stat').textContent=''});
+}
+function loadMissing(){
+  var days=[];for(var i=0;i<7;i++)days.push(dayStr(i));
+  Promise.all(days.map(function(d){var k=d+'_'+uid;return Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()])})).then(function(r){
+    var box=$('miss');box.innerHTML='';var out=[];
+    r.forEach(function(x,i){var n=x[0].exists?x[0].data().n:0,s=x[1].exists?(x[1].data().sent||0):0;if(n>s)out.push({d:days[i],m:n-s})});
+    if(!out.length)return;
+    var t=document.createElement('div');t.style.cssText='font-size:14px;margin-bottom:4px;color:#b91c1c';t.textContent='أيام فيها عملاء ناقصين (اضغط على اليوم):';box.appendChild(t);
+    out.forEach(function(o){var b=document.createElement('button');b.className='sm';b.style.margin='2px';b.textContent=o.d.slice(5)+' (ناقص '+o.m+')';b.onclick=function(){$('d1').value=o.d;setDate(o.d)};box.appendChild(b)});
+  }).catch(function(){});
 }
 function phoneFix(raw){
   var p=String(raw).replace(/[^0-9]/g,'');
@@ -269,7 +280,7 @@ function flush(){
     {eng:uid,date:c.date,sent:FV.increment(1),last:FV.serverTimestamp()},{merge:true}
   ).then(function(){
     var q=lget('queue',[]);q.forEach(function(x){if(x.id===c.id)x.counted=true});lset('queue',q);
-    flushing=false;showStatus();flush();
+    flushing=false;showStatus();loadMissing();flush();
   }).catch(function(){flushing=false});
 }
 window.addEventListener('online',flush);
@@ -279,7 +290,7 @@ function removeC(c){
   lset('queue',lget('queue',[]).filter(function(x){return x.id!==c.id}));drawQueue();
 }
 
-/* ===== شاشة الخزنة / المدير ===== */
+/* ===== شاشة المدير ===== */
 function startShell(){
   show('vm');
   var mgr=role==='manager';
@@ -287,6 +298,7 @@ function startShell(){
   $('tabs').style.display=mgr?'':'none';
   tab(mgr?'dash':'counts');
 }
+function goCount(d){tab('counts');cDate=d;$('cd').value=d;loadCounts()}
 function tab(t){
   ['dash','counts','users','log'].forEach(function(x){$('t_'+x).style.display=x===t?'':'none';$('b_'+x).className=x===t?'on':''});
   if(t==='dash')loadDash();
@@ -300,7 +312,7 @@ function addLog(batch,o){
   batch.set(db.collection('log').doc(),base);
 }
 
-/* --- العدد (الخزنة والمدير) --- */
+/* --- العدد (المدير) --- */
 var cDate='',cEngs=[],cCur={};
 function setCDate(v){if(!v)return;cDate=v;loadCounts()}
 function loadCounts(){
@@ -363,8 +375,9 @@ function loadDash(){
   ]).then(function(r){
     var engs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
-    var st={};engs.forEach(function(e){st[e.id]={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0,last:null}});
+    var st={},dm={};engs.forEach(function(e){st[e.id]={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0,last:null};dm[e.id]={}});
     function add(d,u,k,n){var s=st[u];if(!s||!n)return;
+      var o=dm[u][d]=dm[u][d]||{r:0,s:0};o[k]+=n;
       if(d===today)s['d'+k]+=n;
       if(d>=d7&&d<=today)s['w'+k]+=n;
       if(d.slice(0,7)===month)s['m'+k]+=n}
@@ -384,7 +397,14 @@ function loadDash(){
         (s.last?'<small style="display:block">آخر إرسال '+esc(tstr(s.last))+'</small>':'')+'</td>'+
         '<td>'+s.dr+'</td><td>'+s.ds+'</td><td>'+pc(s.ds,s.dr)+'</td><td>'+s.wr+'</td><td>'+s.ws+'</td><td>'+pc(s.ws,s.wr)+'</td><td>'+s.mr+'</td><td>'+s.ms+'</td><td>'+pc(s.ms,s.mr)+'</td></tr>'});
     h+='<tr><th class="n">الإجمالي</th><th>'+tot.dr+'</th><th>'+tot.ds+'</th><th>'+pc(tot.ds,tot.dr)+'</th><th>'+tot.wr+'</th><th>'+tot.ws+'</th><th>'+pc(tot.ws,tot.wr)+'</th><th>'+tot.mr+'</th><th>'+tot.ms+'</th><th>'+pc(tot.ms,tot.mr)+'</th></tr></table>';
-    $('dash').innerHTML=h;
+    var mh='<h4 style="margin:14px 0 6px">العملاء الناقصين (من أول '+from+')</h4><table><tr><th class="n">المهندس</th><th>الناقص</th><th>في أنهي أيام</th></tr>',mt=0;
+    engs.forEach(function(e){var days=Object.keys(dm[e.id]).sort().filter(function(d){return d<=today&&dm[e.id][d].r>dm[e.id][d].s});
+      if(!days.length)return;var sum=0;
+      var txt=days.map(function(d){var m=dm[e.id][d].r-dm[e.id][d].s;sum+=m;return '<button class="sm" style="margin:2px" onclick="goCount(\''+d+'\')">'+d.slice(5)+' ('+m+')</button>'}).join(' ');
+      mt+=sum;mh+='<tr><td class="n">'+esc(e.name)+'</td><td>'+sum+'</td><td style="text-align:right">'+txt+'</td></tr>'});
+    mh+='<tr><th class="n">الإجمالي</th><th>'+mt+'</th><th></th></tr></table>';
+    if(!mt)mh='<div class="ok" style="margin-top:12px">مفيش عملاء ناقصين ✅</div>';
+    $('dash').innerHTML=h+mh;
   }).catch(function(e){
     if(e&&e.code==='permission-denied'&&!$('dash').innerHTML){deny('الحساب ده مش مفعّل')}
     else msg('merr',e);
@@ -396,7 +416,7 @@ function loadUsers(){
   $('uerr').textContent='';
   db.collection('users').get().then(function(s){
     var arr=s.docs.map(function(x){var v=x.data();v.id=x.id;v.fem=isF(v.name);v.name=dn(v.name);return v});
-    var order={manager:0,cashier:1,engineer:2};
+    var order={manager:0,engineer:1};
     arr.sort(function(a,b){return (order[a.role]-order[b.role])||a.name.localeCompare(b.name,'ar')});
     var box=$('ulist');box.innerHTML='';
     arr.forEach(function(u){
