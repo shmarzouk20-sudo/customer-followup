@@ -94,6 +94,16 @@ h4{margin:12px 0 4px}
       <button class="btn" onclick="saveCounts()">حفظ</button>
       <div id="cerr" class="msg"></div><div id="cok" class="ok"></div>
     </div>
+    <div class="card">
+      <b>رسايل اتبعتت برا السيستم</b>
+      <small style="display:block;margin:4px 0">لو المهندس بعت لعملاء من غير السيستم، سجّل العدد هنا وهيتحسب في نسبته (بيظهر إنه من المدير).</small>
+      <label>المهندس</label><select id="xe"></select>
+      <label>اليوم</label><input type="date" id="xd" onchange="loadExt()">
+      <label>عدد الرسايل</label><input type="number" id="xn" min="0" max="60" inputmode="numeric">
+      <small id="xcur" style="display:block;margin-top:6px"></small>
+      <button class="btn gray" onclick="saveExt()">حفظ رسايل برا السيستم</button>
+      <div id="xerr" class="msg"></div><div id="xok" class="ok"></div>
+    </div>
   </div>
 
   <div id="t_users" style="display:none">
@@ -193,15 +203,15 @@ function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
   var k=selDate+'_'+uid;
   Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()]).then(function(r){
-    var n=r[0].exists?r[0].data().n:null,s=r[1].exists?(r[1].data().sent||0):0;
-    $('stat').textContent=(n===null?'لسه ماتسجلش عدد عملائك لليوم ده':'عدد عملائك: '+n+' عميل')+' · اتبعت '+s;
+    var c=r[0].exists?r[0].data():{},n=c.n!=null?c.n:null,x=c.ext||0,s=(r[1].exists?(r[1].data().sent||0):0)+x;
+    $('stat').textContent=(n===null?'لسه ماتسجلش عدد عملائك لليوم ده':'عدد عملائك: '+n+' عميل')+' · اتبعت '+s+(x?' (منهم '+x+' سجّلهم المدير)':'');
   }).catch(function(){$('stat').textContent=''});
 }
 function loadMissing(){
   var days=[];for(var i=0;i<7;i++)days.push(dayStr(i));
   Promise.all(days.map(function(d){var k=d+'_'+uid;return Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()])})).then(function(r){
     var box=$('miss');box.innerHTML='';var out=[];
-    r.forEach(function(x,i){var n=x[0].exists?x[0].data().n:0,s=x[1].exists?(x[1].data().sent||0):0;if(n>s)out.push({d:days[i],m:n-s})});
+    r.forEach(function(x,i){var c=x[0].exists?x[0].data():{},n=c.n||0,s=(x[1].exists?(x[1].data().sent||0):0)+(c.ext||0);if(n>s)out.push({d:days[i],m:n-s})});
     if(!out.length)return;
     var t=document.createElement('div');t.style.cssText='font-size:14px;margin-bottom:4px;color:#b91c1c';t.textContent='أيام فيها عملاء ناقصين (اضغط على اليوم):';box.appendChild(t);
     out.forEach(function(o){var b=document.createElement('button');b.className='sm';b.style.margin='2px';b.textContent=o.d.slice(5)+' (ناقص '+o.m+')';b.onclick=function(){$('d1').value=o.d;setDate(o.d)};box.appendChild(b)});
@@ -325,14 +335,14 @@ function loadCounts(){
     cEngs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .filter(function(e){return e.active}).sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
     cCur={};r[1].forEach(function(x){cCur[x.data().eng]=x.data()});
-    var box=$('clist');box.innerHTML='';
+    var box=$('clist');box.innerHTML='';fillExt();
     if(!cEngs.length){box.innerHTML='<small>مفيش مهندسين مضافين</small>';return}
     cEngs.forEach(function(e){
       var cur=cCur[e.id],row=document.createElement('div');row.className='li';
       var t=document.createElement('div');t.className='t';t.textContent=e.name;
       if(cur){var s=document.createElement('small');s.textContent='آخر تعديل: '+cur.byName+' '+tstr(cur.at,true);t.appendChild(s)}
       var inp=document.createElement('input');inp.type='number';inp.min=0;inp.max=60;inp.inputMode='numeric';
-      inp.className='cn';inp.id='cn_'+e.id;inp.value=cur?cur.n:'';
+      inp.className='cn';inp.id='cn_'+e.id;inp.value=(cur&&cur.n!=null)?cur.n:'';
       row.appendChild(t);row.appendChild(inp);box.appendChild(row);
     });
   }).catch(function(e){msg('cerr',e)});
@@ -344,7 +354,7 @@ function saveCounts(){
     var v=$('cn_'+e.id).value.trim();if(v==='')return;
     var n=Number(v);
     if(!/^\d+$/.test(v)||n>60){bad=true;return}
-    var old=cCur[e.id]?cCur[e.id].n:-1;
+    var old=(cCur[e.id]&&cCur[e.id].n!=null)?cCur[e.id].n:-1;
     if(old===n)return;
     ops.push({e:e,n:n,old:old});
     ch++;
@@ -356,12 +366,44 @@ function saveCounts(){
     if(i>=ops.length){$('cok').textContent='✅ تم الحفظ بنجاح ('+ch+')';loadCounts();alert('✅ تم الحفظ بنجاح');setTimeout(function(){$('cok').textContent=''},5000);return}
     var b=db.batch(),part=ops.slice(i,i+3);
     part.forEach(function(o){
-      b.set(db.collection('counts').doc(d+'_'+o.e.id),{eng:o.e.id,date:d,n:o.n,by:uid,byName:myName,at:FV.serverTimestamp()});
+      b.set(db.collection('counts').doc(d+'_'+o.e.id),{eng:o.e.id,date:d,n:o.n,by:uid,byName:myName,at:FV.serverTimestamp()},{merge:true});
       addLog(b,{action:'count',target:o.e.name,date:d,n:o.n,old:o.old});
     });
     b.commit().then(function(){i+=3;next()}).catch(function(e){msg('cerr',e);if(i>0){$('cerr').textContent+=' (اتحفظ '+i+' من '+ops.length+'، اضغط حفظ تاني)'}});
   }
   next();
+}
+
+/* --- رسايل برا السيستم (المدير) --- */
+function fillExt(){
+  var sel=$('xe'),keep=sel.value;sel.innerHTML='';
+  cEngs.forEach(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.name;sel.appendChild(o)});
+  if(keep)sel.value=keep;
+  if(!$('xd').value){$('xd').value=cDate;$('xd').max=dayStr(0)}
+  sel.onchange=loadExt;loadExt();
+}
+function loadExt(){
+  $('xerr').textContent='';$('xcur').textContent='';
+  var e=$('xe').value,d=$('xd').value;if(!e||!d)return;
+  db.collection('counts').doc(d+'_'+e).get().then(function(x){
+    var v=x.exists?x.data():{};
+    $('xcur').textContent=v.ext?('متسجل حاليًا: '+v.ext+' رسالة'+(v.extByName?' - '+v.extByName+' '+tstr(v.extAt,true):'')):'مفيش رسايل برا السيستم متسجلة لليوم ده';
+  }).catch(function(e){msg('xerr',e)});
+}
+function saveExt(){
+  $('xerr').textContent='';$('xok').textContent='';
+  var e=$('xe').value,d=$('xd').value,v=$('xn').value.trim();
+  if(!e||!d){$('xerr').textContent='اختار المهندس واليوم';return}
+  if(!/^\d+$/.test(v)||Number(v)>60){$('xerr').textContent='الرقم لازم يكون من 0 لـ 60';return}
+  var n=Number(v),eng=cEngs.filter(function(x){return x.id===e})[0],ref=db.collection('counts').doc(d+'_'+e);
+  ref.get().then(function(x){
+    var old=(x.exists&&x.data().ext)||0;
+    if(old===n){$('xok').textContent='مفيش تغيير للحفظ';return}
+    var b=db.batch();
+    b.set(ref,{eng:e,date:d,ext:n,extBy:uid,extByName:myName,extAt:FV.serverTimestamp()},{merge:true});
+    addLog(b,{action:'ext',target:eng?eng.name:e,date:d,n:n,old:old});
+    return b.commit().then(function(){$('xok').textContent='✅ اتسجل '+n+' رسالة لـ '+(eng?eng.name:'')+' يوم '+d;$('xn').value='';loadExt()});
+  }).catch(function(e){msg('xerr',e)});
 }
 
 /* --- المتابعة (المدير) --- */
@@ -375,17 +417,18 @@ function loadDash(){
   ]).then(function(r){
     var engs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
-    var st={},dm={};engs.forEach(function(e){st[e.id]={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0,last:null};dm[e.id]={}});
+    var st={},dm={};engs.forEach(function(e){st[e.id]={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0,dx:0,wx:0,mx:0,last:null};dm[e.id]={}});
     function add(d,u,k,n){var s=st[u];if(!s||!n)return;
-      var o=dm[u][d]=dm[u][d]||{r:0,s:0};o[k]+=n;
+      var o=dm[u][d]=dm[u][d]||{r:0,s:0,x:0};o[k]+=n;
       if(d===today)s['d'+k]+=n;
       if(d>=d7&&d<=today)s['w'+k]+=n;
       if(d.slice(0,7)===month)s['m'+k]+=n}
-    r[1].forEach(function(x){var v=x.data();add(v.date,v.eng,'r',v.n||0)});
+    r[1].forEach(function(x){var v=x.data();add(v.date,v.eng,'r',v.n||0);add(v.date,v.eng,'s',v.ext||0);add(v.date,v.eng,'x',v.ext||0)});
     r[2].forEach(function(x){var v=x.data();add(v.date,v.eng,'s',v.sent||0);
       if(v.date===today&&st[v.eng]&&v.last)st[v.eng].last=v.last});
     function pc(s,r){return r>0?Math.round(s*100/r)+'%':'-'}
     var tot={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0};
+    function sx(s,x){return s+(x?'<small style="display:block">منهم '+x+' من المدير</small>':'')}
     var h='<div>تاريخ اليوم: '+today+'</div><table><tr><th rowspan="2" class="n">المهندس</th><th colspan="3">اليوم</th><th colspan="3">آخر 7 أيام</th><th colspan="3">الشهر</th></tr><tr>'+
       '<th>عملاء</th><th>بعت</th><th>%</th><th>عملاء</th><th>بعت</th><th>%</th><th>عملاء</th><th>بعت</th><th>%</th></tr>';
     engs.forEach(function(e){var s=st[e.id];
@@ -395,7 +438,7 @@ function loadDash(){
       var cls=s.dr>0&&s.ds==0?'red':(s.dr>0&&s.ds>=s.dr?'green':'');
       h+='<tr class="'+cls+'"><td class="n">'+esc(e.name)+(e.active?'':' <small>(موقوف)</small>')+
         (s.last?'<small style="display:block">آخر إرسال '+esc(tstr(s.last))+'</small>':'')+'</td>'+
-        '<td>'+s.dr+'</td><td>'+s.ds+'</td><td>'+pc(s.ds,s.dr)+'</td><td>'+s.wr+'</td><td>'+s.ws+'</td><td>'+pc(s.ws,s.wr)+'</td><td>'+s.mr+'</td><td>'+s.ms+'</td><td>'+pc(s.ms,s.mr)+'</td></tr>'});
+        '<td>'+s.dr+'</td><td>'+sx(s.ds,s.dx)+'</td><td>'+pc(s.ds,s.dr)+'</td><td>'+s.wr+'</td><td>'+sx(s.ws,s.wx)+'</td><td>'+pc(s.ws,s.wr)+'</td><td>'+s.mr+'</td><td>'+sx(s.ms,s.mx)+'</td><td>'+pc(s.ms,s.mr)+'</td></tr>'});
     h+='<tr><th class="n">الإجمالي</th><th>'+tot.dr+'</th><th>'+tot.ds+'</th><th>'+pc(tot.ds,tot.dr)+'</th><th>'+tot.wr+'</th><th>'+tot.ws+'</th><th>'+pc(tot.ws,tot.wr)+'</th><th>'+tot.mr+'</th><th>'+tot.ms+'</th><th>'+pc(tot.ms,tot.mr)+'</th></tr></table>';
     var mh='<h4 style="margin:14px 0 6px">العملاء الناقصين (من أول '+from+')</h4><table><tr><th class="n">المهندس</th><th>الناقص</th><th>في أنهي أيام</th></tr>',mt=0;
     engs.forEach(function(e){var days=Object.keys(dm[e.id]).sort().filter(function(d){return d<=today&&dm[e.id][d].r>dm[e.id][d].s});
@@ -490,6 +533,7 @@ function loadLog(){
     s.forEach(function(x){
       var v=x.data(),t='';
       if(v.action==='count')t='سجّل '+v.n+' عميل لـ '+v.target+' ('+v.date+')'+(v.old>=0?' - كان '+v.old:'');
+      else if(v.action==='ext')t='سجّل '+v.n+' رسالة برا السيستم لـ '+v.target+' ('+v.date+')'+(v.old?' - كان '+v.old:'');
       else if(v.action==='user_add')t='أضاف مستخدم: '+v.target;
       else if(v.action==='user_off')t='أوقف: '+v.target;
       else if(v.action==='user_on')t='فعّل: '+v.target;
