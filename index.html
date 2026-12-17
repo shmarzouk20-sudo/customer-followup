@@ -202,16 +202,17 @@ function startReception(){selDate=dayStr(0);$('d1').value=selDate;$('d1').max=se
 function setDate(v){if(!v)return;selDate=v;showStatus()}
 function showStatus(){
   var k=selDate+'_'+uid;
-  Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()]).then(function(r){
-    var c=r[0].exists?r[0].data():{},n=c.n!=null?c.n:null,x=c.ext||0,s=(r[1].exists?(r[1].data().sent||0):0)+x;
+  Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get(),extGet(k)]).then(function(r){
+    var c=r[0].exists?r[0].data():{},n=c.n!=null?c.n:null,x=r[2],s=(r[1].exists?(r[1].data().sent||0):0)+x;
     $('stat').textContent=(n===null?'لسه ماتسجلش عدد عملائك لليوم ده':'عدد عملائك: '+n+' عميل')+' · اتبعت '+s+(x?' (منهم '+x+' سجّلهم المدير)':'');
   }).catch(function(){$('stat').textContent=''});
 }
+function extGet(k){return db.collection('ext').doc(k).get().then(function(x){return x.exists?(x.data().n||0):0}).catch(function(){return 0})}
 function loadMissing(){
   var days=[];for(var i=0;i<7;i++)days.push(dayStr(i));
-  Promise.all(days.map(function(d){var k=d+'_'+uid;return Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get()])})).then(function(r){
+  Promise.all(days.map(function(d){var k=d+'_'+uid;return Promise.all([db.collection('counts').doc(k).get(),db.collection('stats').doc(k).get(),extGet(k)])})).then(function(r){
     var box=$('miss');box.innerHTML='';var out=[];
-    r.forEach(function(x,i){var c=x[0].exists?x[0].data():{},n=c.n||0,s=(x[1].exists?(x[1].data().sent||0):0)+(c.ext||0);if(n>s)out.push({d:days[i],m:n-s})});
+    r.forEach(function(x,i){var c=x[0].exists?x[0].data():{},n=c.n||0,s=(x[1].exists?(x[1].data().sent||0):0)+x[2];if(n>s)out.push({d:days[i],m:n-s})});
     if(!out.length)return;
     var t=document.createElement('div');t.style.cssText='font-size:14px;margin-bottom:4px;color:#b91c1c';t.textContent='أيام فيها عملاء ناقصين (اضغط على اليوم):';box.appendChild(t);
     out.forEach(function(o){var b=document.createElement('button');b.className='sm';b.style.margin='2px';b.textContent=o.d.slice(5)+' (ناقص '+o.m+')';b.onclick=function(){$('d1').value=o.d;setDate(o.d)};box.appendChild(b)});
@@ -366,7 +367,7 @@ function saveCounts(){
     if(i>=ops.length){$('cok').textContent='✅ تم الحفظ بنجاح ('+ch+')';loadCounts();alert('✅ تم الحفظ بنجاح');setTimeout(function(){$('cok').textContent=''},5000);return}
     var b=db.batch(),part=ops.slice(i,i+3);
     part.forEach(function(o){
-      b.set(db.collection('counts').doc(d+'_'+o.e.id),{eng:o.e.id,date:d,n:o.n,by:uid,byName:myName,at:FV.serverTimestamp()},{merge:true});
+      b.set(db.collection('counts').doc(d+'_'+o.e.id),{eng:o.e.id,date:d,n:o.n,by:uid,byName:myName,at:FV.serverTimestamp()});
       addLog(b,{action:'count',target:o.e.name,date:d,n:o.n,old:o.old});
     });
     b.commit().then(function(){i+=3;next()}).catch(function(e){msg('cerr',e);if(i>0){$('cerr').textContent+=' (اتحفظ '+i+' من '+ops.length+'، اضغط حفظ تاني)'}});
@@ -385,9 +386,9 @@ function fillExt(){
 function loadExt(){
   $('xerr').textContent='';$('xcur').textContent='';
   var e=$('xe').value,d=$('xd').value;if(!e||!d)return;
-  db.collection('counts').doc(d+'_'+e).get().then(function(x){
+  db.collection('ext').doc(d+'_'+e).get().then(function(x){
     var v=x.exists?x.data():{};
-    $('xcur').textContent=v.ext?('متسجل حاليًا: '+v.ext+' رسالة'+(v.extByName?' - '+v.extByName+' '+tstr(v.extAt,true):'')):'مفيش رسايل برا السيستم متسجلة لليوم ده';
+    $('xcur').textContent=v.n?('متسجل حاليًا: '+v.n+' رسالة'+(v.byName?' - '+v.byName+' '+tstr(v.at,true):'')):'مفيش رسايل برا السيستم متسجلة لليوم ده';
   }).catch(function(e){msg('xerr',e)});
 }
 function saveExt(){
@@ -395,12 +396,12 @@ function saveExt(){
   var e=$('xe').value,d=$('xd').value,v=$('xn').value.trim();
   if(!e||!d){$('xerr').textContent='اختار المهندس واليوم';return}
   if(!/^\d+$/.test(v)||Number(v)>60){$('xerr').textContent='الرقم لازم يكون من 0 لـ 60';return}
-  var n=Number(v),eng=cEngs.filter(function(x){return x.id===e})[0],ref=db.collection('counts').doc(d+'_'+e);
+  var n=Number(v),eng=cEngs.filter(function(x){return x.id===e})[0],ref=db.collection('ext').doc(d+'_'+e);
   ref.get().then(function(x){
-    var old=(x.exists&&x.data().ext)||0;
+    var old=(x.exists&&x.data().n)||0;
     if(old===n){$('xok').textContent='مفيش تغيير للحفظ';return}
     var b=db.batch();
-    b.set(ref,{eng:e,date:d,ext:n,extBy:uid,extByName:myName,extAt:FV.serverTimestamp()},{merge:true});
+    b.set(ref,{eng:e,date:d,n:n,by:uid,byName:myName,at:FV.serverTimestamp()});
     addLog(b,{action:'ext',target:eng?eng.name:e,date:d,n:n,old:old});
     return b.commit().then(function(){$('xok').textContent='✅ اتسجل '+n+' رسالة لـ '+(eng?eng.name:'')+' يوم '+d;$('xn').value='';loadExt()});
   }).catch(function(e){msg('xerr',e)});
@@ -413,7 +414,8 @@ function loadDash(){
   Promise.all([
     db.collection('users').where('role','==','engineer').get(),
     db.collection('counts').where('date','>=',from).get(),
-    db.collection('stats').where('date','>=',from).get()
+    db.collection('stats').where('date','>=',from).get(),
+    db.collection('ext').where('date','>=',from).get()
   ]).then(function(r){
     var engs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
@@ -423,7 +425,8 @@ function loadDash(){
       if(d===today)s['d'+k]+=n;
       if(d>=d7&&d<=today)s['w'+k]+=n;
       if(d.slice(0,7)===month)s['m'+k]+=n}
-    r[1].forEach(function(x){var v=x.data();add(v.date,v.eng,'r',v.n||0);add(v.date,v.eng,'s',v.ext||0);add(v.date,v.eng,'x',v.ext||0)});
+    r[1].forEach(function(x){var v=x.data();add(v.date,v.eng,'r',v.n||0)});
+    r[3].forEach(function(x){var v=x.data();add(v.date,v.eng,'s',v.n||0);add(v.date,v.eng,'x',v.n||0)});
     r[2].forEach(function(x){var v=x.data();add(v.date,v.eng,'s',v.sent||0);
       if(v.date===today&&st[v.eng]&&v.last)st[v.eng].last=v.last});
     function pc(s,r){return r>0?Math.round(s*100/r)+'%':'-'}
@@ -519,8 +522,8 @@ function resetPw(u){
 function resetAll(){
   if(!confirm('تصفير كل الأعداد والرسايل المتسجلة؟ مفيش رجوع'))return;
   if(!confirm('متأكد؟ هيتمسح كل العدد والمتابعة'))return;
-  Promise.all([db.collection('stats').get(),db.collection('counts').get()]).then(function(r){
-    var docs=r[0].docs.concat(r[1].docs),jobs=[];
+  Promise.all([db.collection('stats').get(),db.collection('counts').get(),db.collection('ext').get()]).then(function(r){
+    var docs=r[0].docs.concat(r[1].docs,r[2].docs),jobs=[];
     for(var i=0;i<docs.length;i+=400){var b=db.batch();docs.slice(i,i+400).forEach(function(d){b.delete(d.ref)});jobs.push(b.commit())}
     return Promise.all(jobs).then(function(){return docs.length})
   }).then(function(n){$('gerr').textContent='';alert('تم التصفير ('+n+')');tab('dash')}).catch(function(e){msg('gerr',e)});
