@@ -30,7 +30,7 @@ textarea{min-height:130px}
 table{width:100%;border-collapse:collapse;font-size:14px;text-align:center}
 th,td{padding:8px 4px;border-bottom:1px solid #eee}
 th{background:#f9fafb}.wrap{overflow-x:auto}
-.red{background:#fee2e2}.green{background:#dcfce7}
+.red{background:#fee2e2}.green{background:#dcfce7}.yel{background:#fef9c3}
 .n{text-align:right}
 small{color:#777}
 h4{margin:12px 0 4px}
@@ -430,18 +430,19 @@ function loadDash(){
     r[2].forEach(function(x){var v=x.data();add(v.date,v.eng,'s',v.sent||0);
       if(v.date===today&&st[v.eng]&&v.last)st[v.eng].last=v.last});
     function pc(s,r){return r>0?Math.round(s*100/r)+'%':'-'}
+    function pt(s,r){if(!(r>0))return '<td>-</td>';var p=Math.round(s*100/r);return '<td class="'+(p>=80?'green':(p>=70?'yel':'red'))+'"><b>'+p+'%</b></td>'}
+    var srt=engs.slice().sort(function(a,b){var x=st[a.id],y=st[b.id],px=x.wr>0?x.ws/x.wr:999,py=y.wr>0?y.ws/y.wr:999;return px-py||a.name.localeCompare(b.name,'ar')});
     var tot={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0};
     function sx(s,x){return s+(x?'<small style="display:block">منهم '+x+' من المدير</small>':'')}
     var h='<div>تاريخ اليوم: '+today+'</div><table><tr><th rowspan="2" class="n">المهندس</th><th colspan="3">اليوم</th><th colspan="3">آخر 7 أيام</th><th colspan="3">الشهر</th></tr><tr>'+
       '<th>عملاء</th><th>بعت</th><th>%</th><th>عملاء</th><th>بعت</th><th>%</th><th>عملاء</th><th>بعت</th><th>%</th></tr>';
-    engs.forEach(function(e){var s=st[e.id];
+    srt.forEach(function(e){var s=st[e.id];
       var any=s.dr+s.ds+s.wr+s.ws+s.mr+s.ms;
       if(!e.active&&!any)return;
       for(var k in tot)tot[k]+=s[k];
-      var cls=s.dr>0&&s.ds==0?'red':(s.dr>0&&s.ds>=s.dr?'green':'');
-      h+='<tr class="'+cls+'"><td class="n">'+esc(e.name)+(e.active?'':' <small>(موقوف)</small>')+
+      h+='<tr><td class="n">'+esc(e.name)+(e.active?'':' <small>(موقوف)</small>')+
         (s.last?'<small style="display:block">آخر إرسال '+esc(tstr(s.last))+'</small>':'')+'</td>'+
-        '<td>'+s.dr+'</td><td>'+sx(s.ds,s.dx)+'</td><td>'+pc(s.ds,s.dr)+'</td><td>'+s.wr+'</td><td>'+sx(s.ws,s.wx)+'</td><td>'+pc(s.ws,s.wr)+'</td><td>'+s.mr+'</td><td>'+sx(s.ms,s.mx)+'</td><td>'+pc(s.ms,s.mr)+'</td></tr>'});
+        '<td>'+s.dr+'</td><td>'+sx(s.ds,s.dx)+'</td>'+pt(s.ds,s.dr)+'<td>'+s.wr+'</td><td>'+sx(s.ws,s.wx)+'</td>'+pt(s.ws,s.wr)+'<td>'+s.mr+'</td><td>'+sx(s.ms,s.mx)+'</td>'+pt(s.ms,s.mr)+'</tr>'});
     h+='<tr><th class="n">الإجمالي</th><th>'+tot.dr+'</th><th>'+tot.ds+'</th><th>'+pc(tot.ds,tot.dr)+'</th><th>'+tot.wr+'</th><th>'+tot.ws+'</th><th>'+pc(tot.ws,tot.wr)+'</th><th>'+tot.mr+'</th><th>'+tot.ms+'</th><th>'+pc(tot.ms,tot.mr)+'</th></tr></table>';
     var mh='<h4 style="margin:14px 0 6px">العملاء الناقصين (من أول '+from+')</h4><table><tr><th class="n">المهندس</th><th>الناقص</th><th>في أنهي أيام</th></tr>',mt=0;
     engs.forEach(function(e){var days=Object.keys(dm[e.id]).sort().filter(function(d){return d<=today&&dm[e.id][d].r>dm[e.id][d].s});
