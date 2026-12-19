@@ -104,6 +104,16 @@ h4{margin:12px 0 4px}
       <button class="btn gray" onclick="saveExt()">حفظ رسايل برا السيستم</button>
       <div id="xerr" class="msg"></div><div id="xok" class="ok"></div>
     </div>
+    <div class="card">
+      <b>وقت الميل اللي اتبعت للمهندس بالحالات</b>
+      <small style="display:block;margin:4px 0">سجّل الوقت اللي الميل اتبعت فيه للمهندس. بيتقارن بأوقات إرسال رسايل العملاء.</small>
+      <label>المهندس</label><select id="me"></select>
+      <label>اليوم</label><input type="date" id="md">
+      <label>الساعة</label><input type="time" id="mt">
+      <label>عدد الحالات في الميل (اختياري)</label><input type="number" id="mn" min="0" max="60" inputmode="numeric">
+      <button class="btn gray" onclick="saveMail()">حفظ وقت الميل</button>
+      <div id="merr2" class="msg"></div><div id="mok" class="ok"></div>
+    </div>
   </div>
 
   <div id="t_users" style="display:none">
@@ -275,7 +285,8 @@ function markSent(c){
   if(c.sent)return;
   c.sent=true;c.counted=false;
   var sl=lget('sentlog',{}),td=dayStr(0),nsl={};Object.keys(sl).forEach(function(k){if(sl[k]===td)nsl[k]=td});nsl[c.phone]=td;lset('sentlog',nsl);
-  var q=lget('queue',[]);q.forEach(function(x){if(x.id===c.id){x.sent=true;x.counted=false}});lset('queue',q);
+  c.sentAt=Date.now();
+  var q=lget('queue',[]);q.forEach(function(x){if(x.id===c.id){x.sent=true;x.counted=false;x.sentAt=c.sentAt}});lset('queue',q);
   flush();
   setTimeout(drawQueue,300);
 }
@@ -287,9 +298,10 @@ function flush(){
   flushing=true;
   $('pend').textContent='في '+p.length+' رسالة لسه ماتسجلتش عند المدير (هتتسجل أول ما النت يشتغل)';
   var c=p[0];
-  db.collection('stats').doc(c.date+'_'+uid).set(
-    {eng:uid,date:c.date,sent:FV.increment(1),last:FV.serverTimestamp()},{merge:true}
-  ).then(function(){
+  var fb=db.batch(),sk=c.date+'_'+uid;
+  fb.set(db.collection('stats').doc(sk),{eng:uid,date:c.date,sent:FV.increment(1),last:FV.serverTimestamp()},{merge:true});
+  fb.set(db.collection('sends').doc(sk),{eng:uid,date:c.date,t:FV.arrayUnion(c.sentAt||Date.now())},{merge:true});
+  fb.commit().then(function(){
     var q=lget('queue',[]);q.forEach(function(x){if(x.id===c.id)x.counted=true});lset('queue',q);
     flushing=false;showStatus();loadMissing();flush();
   }).catch(function(){flushing=false});
@@ -336,7 +348,7 @@ function loadCounts(){
     cEngs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .filter(function(e){return e.active}).sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
     cCur={};r[1].forEach(function(x){cCur[x.data().eng]=x.data()});
-    var box=$('clist');box.innerHTML='';fillExt();
+    var box=$('clist');box.innerHTML='';fillExt();fillMail();
     if(!cEngs.length){box.innerHTML='<small>مفيش مهندسين مضافين</small>';return}
     cEngs.forEach(function(e){
       var cur=cCur[e.id],row=document.createElement('div');row.className='li';
@@ -376,6 +388,24 @@ function saveCounts(){
 }
 
 /* --- رسايل برا السيستم (المدير) --- */
+function nowCairo(){return new Date().toLocaleTimeString('en-GB',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit'})}
+function cairoMs(d,t){var g=new Date(d+'T'+t+':00Z'),c=new Date(g.toLocaleString('en-US',{timeZone:'Africa/Cairo'}));return g.getTime()-(c.getTime()-g.getTime())}
+function fillMail(){
+  var sel=$('me'),keep=sel.value;sel.innerHTML='';
+  cEngs.forEach(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.name;sel.appendChild(o)});
+  if(keep)sel.value=keep;
+  if(!$('md').value){$('md').value=dayStr(0);$('md').max=dayStr(0)}
+  if(!$('mt').value)$('mt').value=nowCairo();
+}
+function saveMail(){
+  $('merr2').textContent='';$('mok').textContent='';
+  var e=$('me').value,d=$('md').value,t=$('mt').value,v=$('mn').value.trim();
+  if(!e||!d||!t){$('merr2').textContent='اختار المهندس واليوم والساعة';return}
+  if(v!==''&&(!/^\d+$/.test(v)||Number(v)>60)){$('merr2').textContent='عدد الحالات من 0 لـ 60';return}
+  var o={eng:e,date:d,at:firebase.firestore.Timestamp.fromMillis(cairoMs(d,t)),by:uid,byName:myName};
+  if(v!=='')o.n=Number(v);
+  db.collection('mails').doc(d+'_'+e).set(o).then(function(){$('mok').textContent='✅ اتسجل وقت الميل '+t;$('mn').value=''}).catch(function(x){msg('merr2',x)});
+}
 function fillExt(){
   var sel=$('xe'),keep=sel.value;sel.innerHTML='';
   cEngs.forEach(function(e){var o=document.createElement('option');o.value=e.id;o.textContent=e.name;sel.appendChild(o)});
@@ -415,7 +445,9 @@ function loadDash(){
     db.collection('users').where('role','==','engineer').get(),
     db.collection('counts').where('date','>=',from).get(),
     db.collection('stats').where('date','>=',from).get(),
-    db.collection('ext').where('date','>=',from).get()
+    db.collection('ext').where('date','>=',from).get(),
+    db.collection('mails').where('date','>=',from).get(),
+    db.collection('sends').where('date','>=',from).get()
   ]).then(function(r){
     var engs=r[0].docs.map(function(x){return {id:x.id,name:dn(x.data().name),active:x.data().active===true}})
       .sort(function(a,b){return a.name.localeCompare(b.name,'ar')});
@@ -451,7 +483,19 @@ function loadDash(){
       mt+=sum;mh+='<tr><td class="n">'+esc(e.name)+'</td><td>'+sum+'</td><td style="text-align:right">'+txt+'</td></tr>'});
     mh+='<tr><th class="n">الإجمالي</th><th>'+mt+'</th><th></th></tr></table>';
     if(!mt)mh='<div class="ok" style="margin-top:12px">مفيش عملاء ناقصين ✅</div>';
-    $('dash').innerHTML=h+mh;
+    function hm(ms){return new Date(ms).toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit'})}
+    function dur(ms){var m=Math.round(ms/60000);return m<60?m+' د':Math.floor(m/60)+' س '+(m%60)+' د'}
+    var sm={};r[5].forEach(function(x){var v=x.data();sm[v.eng+'|'+v.date]=(v.t||[]).slice().sort(function(a,b){return a-b})});
+    var rows=[];r[4].forEach(function(x){var v=x.data();if(!v.at||!v.at.toMillis)return;var T=v.at.toMillis(),ts=(sm[v.eng+'|'+v.date]||[]).filter(function(t){return t>=T});
+      var en=engs.filter(function(e){return e.id===v.eng})[0];if(!en)return;
+      var ds=ts.map(function(t){return t-T}),sum=ds.reduce(function(a,b){return a+b},0);
+      rows.push({d:v.date,n:en.name,T:T,c:v.n,k:ts.length,f:ds.length?ds[0]:null,a:ds.length?sum/ds.length:null,m:ds.length?ds[ds.length-1]:null})});
+    rows.sort(function(a,b){return a.d<b.d?1:a.d>b.d?-1:a.n.localeCompare(b.n,'ar')});
+    var rh='';
+    if(rows.length){rh='<h4 style="margin:14px 0 6px">الوقت من الميل لحد رسايل العملاء</h4><table><tr><th>اليوم</th><th class="n">المهندس</th><th>الميل</th><th>الحالات</th><th>اتبعت</th><th>أول واحدة</th><th>المتوسط</th><th>آخر واحدة</th></tr>';
+      rows.forEach(function(w){rh+='<tr><td>'+w.d.slice(5)+'</td><td class="n">'+esc(w.n)+'</td><td>'+hm(w.T)+'</td><td>'+(w.c!=null?w.c:'-')+'</td><td>'+w.k+'</td><td>'+(w.f!=null?dur(w.f):'-')+'</td><td>'+(w.a!=null?dur(w.a):'-')+'</td><td>'+(w.m!=null?dur(w.m):'-')+'</td></tr>'});
+      rh+='</table>'}
+    $('dash').innerHTML=h+mh+rh;
   }).catch(function(e){
     if(e&&e.code==='permission-denied'&&!$('dash').innerHTML){deny('الحساب ده مش مفعّل')}
     else msg('merr',e);
@@ -523,8 +567,8 @@ function resetPw(u){
 function resetAll(){
   if(!confirm('تصفير كل الأعداد والرسايل المتسجلة؟ مفيش رجوع'))return;
   if(!confirm('متأكد؟ هيتمسح كل العدد والمتابعة'))return;
-  Promise.all([db.collection('stats').get(),db.collection('counts').get(),db.collection('ext').get()]).then(function(r){
-    var docs=r[0].docs.concat(r[1].docs,r[2].docs),jobs=[];
+  Promise.all([db.collection('stats').get(),db.collection('counts').get(),db.collection('ext').get(),db.collection('mails').get(),db.collection('sends').get()]).then(function(r){
+    var docs=r[0].docs.concat(r[1].docs,r[2].docs,r[3].docs,r[4].docs),jobs=[];
     for(var i=0;i<docs.length;i+=400){var b=db.batch();docs.slice(i,i+400).forEach(function(d){b.delete(d.ref)});jobs.push(b.commit())}
     return Promise.all(jobs).then(function(){return docs.length})
   }).then(function(n){$('gerr').textContent='';alert('تم التصفير ('+n+')');tab('dash')}).catch(function(e){msg('gerr',e)});
