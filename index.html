@@ -463,7 +463,7 @@ function loadDash(){
       if(v.date===today&&st[v.eng]&&v.last)st[v.eng].last=v.last});
     function pc(s,r){return r>0?Math.round(s*100/r)+'%':'-'}
     function pt(s,r){if(!(r>0))return '<td>-</td>';var p=Math.round(s*100/r);return '<td class="'+(p>=80?'green':(p>=70?'yel':'red'))+'"><b>'+p+'%</b></td>'}
-    var srt=engs.slice().sort(function(a,b){var x=st[a.id],y=st[b.id],px=x.wr>0?x.ws/x.wr:999,py=y.wr>0?y.ws/y.wr:999;return px-py||a.name.localeCompare(b.name,'ar')});
+    var srt=engs.slice().sort(function(a,b){var x=st[a.id],y=st[b.id],px=x.mr>0?x.ms/x.mr:999,py=y.mr>0?y.ms/y.mr:999;return px-py||a.name.localeCompare(b.name,'ar')});
     var tot={dr:0,ds:0,wr:0,ws:0,mr:0,ms:0};
     function sx(s,x){return s+(x?'<small style="display:block">منهم '+x+' من المدير</small>':'')}
     var h='<div>تاريخ اليوم: '+today+'</div><table><tr><th rowspan="2" class="n">المهندس</th><th colspan="3">اليوم</th><th colspan="3">آخر 7 أيام</th><th colspan="3">الشهر</th></tr><tr>'+
