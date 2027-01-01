@@ -81,6 +81,7 @@ h4{margin:12px 0 4px}
   </div></div>
 
   <div id="t_dash" style="display:none">
+    <div class="card"><label>الشهر المعروض في عمود "الشهر"</label><select id="dmon" onchange="loadDash()"></select></div>
     <div class="card wrap" id="dash"></div>
     <div id="merr" class="msg"></div>
   </div>
@@ -440,7 +441,10 @@ function saveExt(){
 /* --- المتابعة (المدير) --- */
 function loadDash(){
   $('merr').textContent='';
-  var today=dayStr(0),d7=dayStr(6),month=today.slice(0,7),from=d7<month+'-01'?d7:month+'-01';
+  var today=dayStr(0),d7=dayStr(6),cm=today.slice(0,7),py=+today.slice(0,4),pm=+today.slice(5,7)-2;if(pm<1){pm+=12;py--}
+  var from=py+'-'+(pm<10?'0':'')+pm+'-01';
+  var ds=$('dmon');if(!ds.options.length){for(var i=0;i<3;i++){var yy=+cm.slice(0,4),mm=+cm.slice(5,7)-i;if(mm<1){mm+=12;yy--}var op=document.createElement('option');op.value=yy+'-'+(mm<10?'0':'')+mm;op.textContent=op.value+(i?'':' (الحالي)');ds.appendChild(op)}}
+  var month=ds.value||cm;
   Promise.all([
     db.collection('users').where('role','==','engineer').get(),
     db.collection('counts').where('date','>=',from).get(),
@@ -476,12 +480,15 @@ function loadDash(){
         (s.last?'<small style="display:block">آخر إرسال '+esc(tstr(s.last))+'</small>':'')+'</td>'+
         '<td>'+s.dr+'</td><td>'+sx(s.ds,s.dx)+'</td>'+pt(s.ds,s.dr)+'<td>'+s.wr+'</td><td>'+sx(s.ws,s.wx)+'</td>'+pt(s.ws,s.wr)+'<td>'+s.mr+'</td><td>'+sx(s.ms,s.mx)+'</td>'+pt(s.ms,s.mr)+'</tr>'});
     h+='<tr><th class="n">الإجمالي</th><th>'+tot.dr+'</th><th>'+tot.ds+'</th><th>'+pc(tot.ds,tot.dr)+'</th><th>'+tot.wr+'</th><th>'+tot.ws+'</th><th>'+pc(tot.ws,tot.wr)+'</th><th>'+tot.mr+'</th><th>'+tot.ms+'</th><th>'+pc(tot.ms,tot.mr)+'</th></tr></table>';
-    var mh='<h4 style="margin:14px 0 6px">العملاء الناقصين (من أول '+from+')</h4><table><tr><th class="n">المهندس</th><th>الناقص</th><th>في أنهي أيام</th></tr>',mt=0;
-    engs.forEach(function(e){var days=Object.keys(dm[e.id]).sort().filter(function(d){return d<=today&&dm[e.id][d].r>dm[e.id][d].s});
-      if(!days.length)return;var sum=0;
-      var txt=days.map(function(d){var m=dm[e.id][d].r-dm[e.id][d].s;sum+=m;return '<button class="sm" style="margin:2px" onclick="goCount(\''+d+'\')">'+d.slice(5)+' ('+m+')</button>'}).join(' ');
-      mt+=sum;mh+='<tr><td class="n">'+esc(e.name)+'</td><td>'+sum+'</td><td style="text-align:right">'+txt+'</td></tr>'});
-    mh+='<tr><th class="n">الإجمالي</th><th>'+mt+'</th><th></th></tr></table>';
+    var mh='',mt=0,mk={};
+    engs.forEach(function(e){Object.keys(dm[e.id]).forEach(function(d){if(d<=today&&dm[e.id][d].r>dm[e.id][d].s)mk[d.slice(0,7)]=1})});
+    Object.keys(mk).sort().reverse().forEach(function(k){
+      var t='<h4 style="margin:14px 0 6px">العملاء الناقصين - شهر '+k+'</h4><table><tr><th class="n">المهندس</th><th>الناقص</th><th>في أنهي أيام</th></tr>',ms=0;
+      engs.forEach(function(e){var days=Object.keys(dm[e.id]).sort().filter(function(d){return d.slice(0,7)===k&&d<=today&&dm[e.id][d].r>dm[e.id][d].s});
+        if(!days.length)return;var sum=0;
+        var txt=days.map(function(d){var m=dm[e.id][d].r-dm[e.id][d].s;sum+=m;return '<button class="sm" style="margin:2px" onclick="goCount(\''+d+'\')">'+d.slice(5)+' ('+m+')</button>'}).join(' ');
+        ms+=sum;t+='<tr><td class="n">'+esc(e.name)+'</td><td>'+sum+'</td><td style="text-align:right">'+txt+'</td></tr>'});
+      t+='<tr><th class="n">إجمالي الشهر</th><th>'+ms+'</th><th></th></tr></table>';mh+=t;mt+=ms});
     if(!mt)mh='<div class="ok" style="margin-top:12px">مفيش عملاء ناقصين ✅</div>';
     function hm(ms){return new Date(ms).toLocaleTimeString('ar-EG',{timeZone:'Africa/Cairo',hour:'2-digit',minute:'2-digit'})}
     function dur(ms){var m=Math.round(ms/60000);return m<60?m+' د':Math.floor(m/60)+' س '+(m%60)+' د'}
